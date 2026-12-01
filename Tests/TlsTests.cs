@@ -35,8 +35,10 @@ static class TlsTests
     {
         using var rootKey = RSA.Create(2048); using var interKey = RSA.Create(2048); using var leafKey = RSA.Create(2048);
         var now = DateTimeOffset.UtcNow;
-        using var root = Request("Checker Test Root", rootKey, true).CreateSelfSigned(now.AddDays(-60), now.AddDays(60));
-        using var interPublic = Request("Checker Intermediate", interKey, true).Create(root, now.AddDays(-50), now.AddDays(50), RandomNumberGenerator.GetBytes(16));
+        // Unique issuer subjects avoid collisions with Windows' process-external issuer cache.
+        string issuerId = Guid.NewGuid().ToString("N");
+        using var root = Request("Checker Test Root " + issuerId, rootKey, true).CreateSelfSigned(now.AddDays(-60), now.AddDays(60));
+        using var interPublic = Request("Checker Intermediate " + issuerId, interKey, true).Create(root, now.AddDays(-50), now.AddDays(50), RandomNumberGenerator.GetBytes(16));
         using var inter = interPublic.CopyWithPrivateKey(interKey);
         using var leafPublic = Request("localhost", leafKey, false).Create(withIntermediate ? inter : root, now.AddDays(-20), expired ? now.AddDays(-1) : now.AddDays(20), RandomNumberGenerator.GetBytes(16));
         using var leafWithKey = leafPublic.CopyWithPrivateKey(leafKey);

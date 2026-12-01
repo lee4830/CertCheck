@@ -10,22 +10,19 @@ namespace CertificateChecker;
 
 public static class Probe
 {
-    public static async Task<ProbeResult> QueryAsync(Target target, CancellationToken cancellation = default)
+    public static async Task<ProbeResult> QueryAsync(Target target, CancellationToken cancellation = default, ProxyCredentials? proxyCredentials = null)
     {
         var result = new ProbeResult { Target = target };
         using var deadline = CancellationTokenSource.CreateLinkedTokenSource(cancellation);
         deadline.CancelAfter(TimeSpan.FromSeconds(target.TimeoutSeconds));
-        using var tcp = new TcpClient();
-        using var registration = deadline.Token.Register(() => tcp.Dispose());
         try
         {
-            var addresses = await Dns.GetHostAddressesAsync(target.Host, deadline.Token).ConfigureAwait(false);
-            result.DnsAddresses = addresses.Select(a => a.ToString()).ToArray();
-            await tcp.ConnectAsync(addresses, target.Port, deadline.Token).ConfigureAwait(false);
-            result.RemoteEndpoint = tcp.Client.RemoteEndPoint?.ToString() ?? "";
+            using var transport = await ProxyTransport.OpenAsync(target, result, proxyCredentials, deadline.Token).ConfigureAwait(false);
+            result.RemoteEndpoint = transport.Endpoint;
+            result.ConnectionStage = "대상 TLS";
             await Task.Run(() =>
             {
-                var protocol = new TlsClientProtocol(tcp.GetStream());
+                var protocol = new TlsClientProtocol(transport.Stream);
                 var client = new CaptureClient(target, result);
                 protocol.Connect(client);
                 result.HandshakeComplete = true;
@@ -35,8 +32,8 @@ public static class Probe
         catch (Exception e)
         {
             result.Error = cancellation.IsCancellationRequested ? "사용자가 조회를 취소했습니다." : deadline.IsCancellationRequested
-                ? $"DNS/TCP/TLS 제한 시간({target.TimeoutSeconds}초)을 초과했습니다."
-                : $"{e.GetType().Name}: {e.Message}";
+                ? $"{result.ConnectionStage}: 연결 제한 시간({target.TimeoutSeconds}초)을 초과했습니다."
+                : $"{result.ConnectionStage}: {e.GetType().Name}: {e.Message}";
         }
         if (result.ServerChain.Count > 0)
         {

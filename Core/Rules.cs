@@ -3,9 +3,9 @@ using System.Net;
 
 namespace CertificateChecker;
 
-public record Target(string Host, int Port, string Identity, bool SendSni, int TimeoutSeconds = 15, bool OnlineRevocation = false)
+public record Target(string Host, int Port, string Identity, bool SendSni, int TimeoutSeconds = 15, bool OnlineRevocation = false, ProxySettings? Proxy = null)
 {
-    public static Target Parse(string host, int port, string sni, bool sendSni, int timeout = 15, bool online = false)
+    public static Target Parse(string host, int port, string sni, bool sendSni, int timeout = 15, bool online = false, ProxySettings? proxy = null)
     {
         if (port is < 1 or > 65535) throw new ArgumentException("포트는 1~65535 범위여야 합니다.");
         if (timeout is < 1 or > 60) throw new ArgumentException("제한 시간은 1~60초여야 합니다.");
@@ -13,7 +13,8 @@ public record Target(string Host, int Port, string Identity, bool SendSni, int T
         var identity = string.IsNullOrWhiteSpace(sni) ? host : Normalize(sni);
         if (!string.IsNullOrWhiteSpace(sni) && IPAddress.TryParse(identity, out _))
             throw new ArgumentException("SNI에는 IP 대신 DNS 이름을 입력하세요. IP 검증은 SNI를 비워 두세요.");
-        return new(host, port, identity, sendSni && !IPAddress.TryParse(identity, out _), timeout, online);
+        proxy = proxy is null ? null : ProxySettings.Parse(proxy.Mode, proxy.Address, proxy.Authentication);
+        return new(host, port, identity, sendSni && !IPAddress.TryParse(identity, out _), timeout, online, proxy);
     }
     private static string Normalize(string value)
     {

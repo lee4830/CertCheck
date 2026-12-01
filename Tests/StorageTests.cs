@@ -26,6 +26,8 @@ static class StorageTests
                 if (store.Read().Count != 0 || string.IsNullOrEmpty(store.Warning)) throw new Exception("Null certificate entry accepted");
                 File.WriteAllText(path, "[{\"Target\":{\"Host\":\"example.com\",\"Port\":0,\"Identity\":\"example.com\",\"SendSni\":true}}]");
                 if (store.Read().Count != 0 || string.IsNullOrEmpty(store.Warning)) throw new Exception("Invalid target port accepted");
+                File.WriteAllText(path, "[{\"Target\":{\"Host\":\"example.com\",\"Port\":443,\"Identity\":\"example.com\",\"SendSni\":true,\"Proxy\":{\"Mode\":3,\"Address\":null,\"Authentication\":0}}}]");
+                if (store.Read().Count != 0 || string.IsNullOrEmpty(store.Warning)) throw new Exception("Null proxy address accepted");
             } finally { Directory.Delete(dir, true); }
         });
     }

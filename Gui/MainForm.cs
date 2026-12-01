@@ -18,7 +18,11 @@ sealed class MainForm : Form
     readonly Button export = new() { Text = "내보내기…", AutoSize = true, Enabled = false };
     readonly Label dday = new() { Text = "—", Dock = DockStyle.Fill, Font = new Font("맑은 고딕", 28, FontStyle.Bold), TextAlign = ContentAlignment.MiddleLeft };
     readonly Label summary = new() { Text = "도메인과 포트를 입력하고 조회하세요.", Dock = DockStyle.Fill, TextAlign = ContentAlignment.MiddleLeft, AutoEllipsis = true };
-    readonly Label status = new() { Text = "준비 · 직접 TLS 연결 / Windows 11 x64", Dock = DockStyle.Fill, ForeColor = Color.DimGray, AutoEllipsis = true };
+    readonly Label status = new() { Text = "준비 · TLS 1.2/1.3 · 프록시 / PAC 지원", Dock = DockStyle.Fill, ForeColor = Color.DimGray, AutoEllipsis = true };
+    readonly Button proxyButton = new() { Text = "프록시 / PAC 설정…", AutoSize = true };
+    readonly Label proxySummary = new() { Text = "연결: 직접 연결", AutoEllipsis = true, Width = 350, Height = 30, TextAlign = ContentAlignment.MiddleLeft, ForeColor = Color.DimGray };
+    ProxySettings? proxySettings;
+    ProxyCredentials? proxyCredentials;
     readonly TextBox report = ReadBox();
     readonly TextBox dns = ReadBox();
     readonly TabControl tabs = new() { Dock = DockStyle.Fill };
@@ -33,7 +37,7 @@ sealed class MainForm : Form
 
     public MainForm()
     {
-        Text = "SSL Certificate Checker 1.0"; StartPosition = FormStartPosition.CenterScreen;
+        Text = "SSL Certificate Checker 1.1"; StartPosition = FormStartPosition.CenterScreen;
         Size = new Size(1220, 890); MinimumSize = new Size(1060, 740);
         Font = new Font("맑은 고딕", 10); ForeColor = Ink; BackColor = Color.FromArgb(245, 247, 251);
         var root = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 6, Padding = new Padding(20) };
@@ -53,7 +57,7 @@ sealed class MainForm : Form
         var fields = new Control[] { host, port, sni, timeout, query };
         for (int i = 0; i < fields.Length; i++) { grid.Controls.Add(new Label { Text = labels[i], Dock = DockStyle.Fill }, i, 0); fields[i].Margin = new Padding(0, 0, 10, 2); grid.Controls.Add(fields[i], i, 1); }
         var options = new FlowLayoutPanel { Dock = DockStyle.Fill, WrapContents = false, Padding = new Padding(0, 5, 0, 0) };
-        options.Controls.AddRange([sendSni, revocation, new Label { Text = "IP는 SNI 생략 · SAN으로 이름 검증", AutoSize = true, ForeColor = Color.DimGray, Padding = new Padding(8, 3, 0, 0) }]);
+        options.Controls.AddRange([sendSni, revocation, proxyButton, proxySummary]);
         grid.Controls.Add(options, 0, 2); grid.SetColumnSpan(options, 5); inputs.Controls.Add(grid); root.Controls.Add(inputs, 0, 1);
         var card = new TableLayoutPanel { Dock = DockStyle.Fill, BackColor = Color.White, Padding = new Padding(15, 4, 15, 4), ColumnCount = 2 };
         card.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 300)); card.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100)); card.Controls.Add(dday, 0, 0); card.Controls.Add(summary, 1, 0); root.Controls.Add(card, 0, 2);
@@ -69,6 +73,10 @@ sealed class MainForm : Form
         root.Controls.Add(footer, 0, 4); root.Controls.Add(status, 0, 5);
         AcceptButton = query;
         query.Click += async (_, _) => await Query(); cancel.Click += (_, _) => { running?.Cancel(); status.Text = "취소 요청됨 · 진행 중인 Windows 검증은 완료 후 결과를 표시합니다."; };
+        proxyButton.Click += (_, _) => {
+            using var dialog = new ProxyDialog(proxySettings, proxyCredentials);
+            if (dialog.ShowDialog(this) == DialogResult.OK) { proxySettings = dialog.Settings; proxyCredentials = dialog.Credentials; UpdateProxySummary(); }
+        };
         copy.Click += (_, _) => Guard(() => { if (current is not null) { Clipboard.SetText(current.Report()); status.Text = "표시 중인 결과를 클립보드에 복사했습니다."; } });
         export.Click += (_, _) => Guard(Export);
         open.Click += (_, _) => Guard(OpenHistory); history.DoubleClick += (_, _) => Guard(OpenHistory);
@@ -82,15 +90,15 @@ sealed class MainForm : Form
     async Task Query()
     {
         Target target;
-        try { target = Target.Parse(host.Text, (int)port.Value, sni.Text, sendSni.Checked, (int)timeout.Value, revocation.Checked); }
+        try { target = Target.Parse(host.Text, (int)port.Value, sni.Text, sendSni.Checked, (int)timeout.Value, revocation.Checked, proxySettings); }
         catch (ArgumentException e) { MessageBox.Show(this, e.Message, "입력 확인", MessageBoxButtons.OK, MessageBoxIcon.Information); return; }
         using var cts = new CancellationTokenSource(); running = cts;
         inputs.Enabled = false; cancel.Enabled = true; copy.Enabled = export.Enabled = false; current = null;
         wire.SetCertificates([]); os.SetCertificates([]); report.Clear(); dns.Clear();
-        dday.Text = "조회 중"; dday.ForeColor = Blue; summary.Text = $"{target.Host}:{target.Port}\nDNS 확인 → TCP 연결 → TLS 인증서 수집 → Windows 검증";
-        status.Text = "조회 중… DNS/TCP/TLS에 제한 시간을 적용합니다. OS 폐기 검사는 추가 시간이 걸릴 수 있습니다."; tabs.SelectedIndex = 0;
+        dday.Text = "조회 중"; dday.ForeColor = Blue; summary.Text = $"{target.Host}:{target.Port}\n프록시/PAC 선택 → TCP/CONNECT → 대상 TLS 인증서 → Windows 검증";
+        status.Text = "조회 중… PAC/프록시/DNS/TCP/TLS에 제한 시간을 적용합니다. OS 검증에는 추가 시간이 걸릴 수 있습니다."; tabs.SelectedIndex = 0;
         try {
-            var result = await Probe.QueryAsync(target, cts.Token);
+            var result = await Probe.QueryAsync(target, cts.Token, proxyCredentials);
             if (closing) return;
             Display(result);
             try { store.Add(result); RefreshHistory(); }
@@ -113,7 +121,7 @@ sealed class MainForm : Form
             dday.ForeColor = !trusted || days <= 7 ? Color.Firebrick : days <= 30 ? Color.FromArgb(180, 101, 0) : Color.FromArgb(24, 118, 85);
         }
         summary.Text = $"{validation}  |  {result.Target.Host}:{result.Target.Port}\n" + (leaf is null ? result.Error : $"만료: {Dates.Kst(leaf.NotAfterUtc)}\n{result.TlsVersion}  ·  실제 접속: {result.RemoteEndpoint}");
-        dns.Text = string.Join(Environment.NewLine, new[] { $"조회 시각: {Dates.Kst(result.CheckedUtc)}", $"접속 이름: {result.Target.Host}", $"포트: {result.Target.Port}", $"검증 이름: {result.Target.Identity}", $"SNI: {(result.Target.SendSni ? result.Target.Identity : "전송 안 함")}", "", "DNS 응답 후보 (모든 IP에 연결한 것은 아닙니다)", string.Join(Environment.NewLine, result.DnsAddresses), "", $"실제 접속 주소: {result.RemoteEndpoint}", $"TLS: {result.TlsVersion} / Cipher suite: {result.CipherSuite}", "", "직접 TLS만 지원합니다. HTTP 프록시, STARTTLS, 클라이언트 인증서는 지원하지 않습니다.", "DNS 조회와 TLS 연결은 사용 중인 네트워크의 영향을 받습니다." });
+        dns.Text = string.Join(Environment.NewLine, new[] { $"조회 시각: {Dates.Kst(result.CheckedUtc)}", $"접속 이름: {result.Target.Host}", $"포트: {result.Target.Port}", $"검증 이름: {result.Target.Identity}", $"SNI: {(result.Target.SendSni ? result.Target.Identity : "전송 안 함")}", "", $"연결 경로: {result.ConnectionRoute}", $"선택된 프록시: {result.ProxyAddress}", $"CONNECT HTTP 상태: {result.ProxyStatusCode}", "", result.DnsNote, string.Join(Environment.NewLine, result.DnsAddresses), "", $"실제 TCP 접속 주소: {result.RemoteEndpoint}", $"TLS: {result.TlsVersion} / Cipher suite: {result.CipherSuite}", "", "프록시 경유 시 인증서는 터널 안에서 수집합니다. 사내 TLS 검사 장비가 있으면 그 장비가 제시한 인증서가 표시됩니다.", "STARTTLS와 클라이언트 인증서는 지원하지 않습니다. 온라인 폐기 검사는 별도 Windows 네트워크 정책을 사용합니다." });
         copy.Enabled = export.Enabled = true;
         status.Text = $"{Dates.Kst(result.CheckedUtc)} 기준 저장 결과 · {validation}";
     }
@@ -140,6 +148,7 @@ sealed class MainForm : Form
     }
     ProbeResult? SelectedHistory() => history.SelectedItems.Count == 0 ? null : history.SelectedItems[0].Tag as ProbeResult;
     void OpenHistory() { if (running is null && SelectedHistory() is { } result) { Display(result); Apply(result.Target); tabs.SelectedIndex = 0; } }
-    void Apply(Target target) { host.Text = target.Host; port.Value = target.Port; sni.Text = target.Identity == target.Host ? "" : target.Identity; sendSni.Checked = target.SendSni; timeout.Value = target.TimeoutSeconds; revocation.Checked = target.OnlineRevocation; }
+    void Apply(Target target) { host.Text = target.Host; port.Value = target.Port; sni.Text = target.Identity == target.Host ? "" : target.Identity; sendSni.Checked = target.SendSni; timeout.Value = target.TimeoutSeconds; revocation.Checked = target.OnlineRevocation; proxySettings = target.Proxy; proxyCredentials = null; UpdateProxySummary(); }
+    void UpdateProxySummary() => proxySummary.Text = proxySettings is null ? "연결: 직접 연결" : $"연결: {proxySettings.Mode} · {proxySettings.Authentication} · {proxySettings.Address}";
     void Guard(Action action) { try { action(); } catch (Exception e) { MessageBox.Show(this, e.Message, "작업 실패", MessageBoxButtons.OK, MessageBoxIcon.Warning); } }
 }

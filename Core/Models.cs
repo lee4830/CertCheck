@@ -19,6 +19,11 @@ public sealed class ProbeResult
     public DateTimeOffset CheckedUtc { get; set; } = DateTimeOffset.UtcNow;
     public string[] DnsAddresses { get; set; } = [];
     public string RemoteEndpoint { get; set; } = "";
+    public string ProxyAddress { get; set; } = "";
+    public string ConnectionRoute { get; set; } = "직접 연결";
+    public string ConnectionStage { get; set; } = "시작";
+    public string DnsNote { get; set; } = "";
+    public int? ProxyStatusCode { get; set; }
     public string TlsVersion { get; set; } = "";
     public string CipherSuite { get; set; } = "";
     public bool HandshakeComplete { get; set; }
@@ -34,10 +39,12 @@ public sealed class ProbeResult
     public string Report()
     {
         var b = new System.Text.StringBuilder();
-        b.AppendLine("SSL Certificate Checker 1.0").AppendLine($"조회: {Dates.Kst(CheckedUtc)}")
+        b.AppendLine("SSL Certificate Checker 1.1").AppendLine($"조회: {Dates.Kst(CheckedUtc)}")
             .AppendLine($"접속 대상: {Target.Host}:{Target.Port}")
             .AppendLine($"검증 이름: {Target.Identity} | SNI: {(Target.SendSni ? Target.Identity : "전송 안 함")}")
             .AppendLine($"DNS: {string.Join(", ", DnsAddresses)}").AppendLine($"실제 접속: {RemoteEndpoint}")
+            .AppendLine($"연결 경로: {ConnectionRoute}").AppendLine($"프록시 주소: {ProxyAddress} | CONNECT 상태: {ProxyStatusCode}")
+            .AppendLine($"DNS 설명: {DnsNote}")
             .AppendLine($"TLS: {TlsVersion} / {CipherSuite} | 핸드셰이크: {(HandshakeComplete ? "완료" : "미완료")}")
             .AppendLine($"호스트명(SAN 기준): {Flag(HostnameMatch)} | Windows 체인: {Flag(OsChainValid)}")
             .AppendLine($"폐기 검사: {(Target.OnlineRevocation ? "온라인 요청 (결과는 체인 상태 참조)" : "수행 안 함")}; AIA 인증서 다운로드: 비활성")

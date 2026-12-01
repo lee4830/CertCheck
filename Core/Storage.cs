@@ -17,7 +17,7 @@ public sealed class HistoryStore(string path)
             foreach (var r in entries) {
                 var t = r.Target;
                 if (string.IsNullOrWhiteSpace(t.Host) || string.IsNullOrWhiteSpace(t.Identity)) throw new InvalidDataException("잘못된 이력 대상");
-                var normalized = Target.Parse(t.Host, t.Port, t.Identity == t.Host ? "" : t.Identity, t.SendSni, t.TimeoutSeconds, t.OnlineRevocation);
+                var normalized = Target.Parse(t.Host, t.Port, t.Identity == t.Host ? "" : t.Identity, t.SendSni, t.TimeoutSeconds, t.OnlineRevocation, t.Proxy);
                 if (normalized != t) throw new InvalidDataException("정규화되지 않은 이력 대상");
                 if (r.RemoteEndpoint is null || r.TlsVersion is null || r.CipherSuite is null || r.DnsAddresses.Any(a => a is null) || r.OsErrors.Any(a => a is null)
                     || r.ServerChain.Concat(r.OsChain).Any(c => c is null || c.Subject is null || c.Issuer is null || c.Serial is null || c.Signature is null || c.Sha256 is null || c.San is null || c.Status is null || c.Der is not { Length: > 0 }))

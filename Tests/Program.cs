@@ -1,7 +1,7 @@
 using CertificateChecker;
 
 var failed = 0;
-void Test(string name, Action body) { try { body(); Console.WriteLine($"PASS {name}"); } catch (Exception e) { failed++; Console.WriteLine($"FAIL {name}: {e.Message}"); } }
+void Test(string name, Action body) { try { body(); Console.WriteLine($"PASS {name}"); } catch (Exception e) { failed++; Console.WriteLine($"FAIL {name}: {e}"); } }
 void Equal<T>(T actual, T expected) { if (!EqualityComparer<T>.Default.Equals(actual, expected)) throw new Exception($"Expected {expected}, got {actual}"); }
 void Reject(Action body) { try { body(); } catch (ArgumentException) { return; } throw new Exception("Invalid input accepted"); }
 Test("Normalize IDN, keep connection host distinct from SNI", () => {
@@ -34,4 +34,6 @@ Test("Handshake completion is separate from certificate validation", () => {
 });
 TlsTests.Run(Test);
 StorageTests.Run(Test);
+ProxyTests.Run(Test);
+if (args.Length == 2 && args[0] == "--published-exe") Test("Published EXE manual/PAC/Windows-auth tunnel integration", () => ProxyTests.Published(Path.GetFullPath(args[1])).GetAwaiter().GetResult());
 return failed == 0 ? 0 : 1;
